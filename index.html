@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>English Chunker</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: system-ui, sans-serif; background: #0f172a; color: #e2e8f0; min-height: 100vh; display: flex; flex-direction: column; align-items: center; padding: 48px 16px; }
+    h1 { font-size: 1.8rem; font-weight: 700; margin-bottom: 8px; }
+    p.sub { color: #94a3b8; margin-bottom: 32px; font-size: 0.95rem; }
+    .card { background: #1e293b; border-radius: 16px; padding: 28px; width: 100%; max-width: 720px; box-shadow: 0 4px 32px #0004; }
+    textarea { width: 100%; background: #0f172a; border: 1px solid #334155; border-radius: 10px; color: #e2e8f0; font-size: 1rem; padding: 14px; resize: vertical; min-height: 100px; outline: none; transition: border 0.2s; }
+    textarea:focus { border-color: #4f9cf9; }
+    button { margin-top: 14px; width: 100%; padding: 12px; border: none; border-radius: 10px; background: #4f9cf9; color: #fff; font-size: 1rem; font-weight: 600; cursor: pointer; transition: background 0.2s; }
+    button:hover { background: #3b82f6; }
+    button:disabled { background: #334155; cursor: not-allowed; }
+    .result { margin-top: 28px; }
+    .result h2 { font-size: 1rem; color: #94a3b8; margin-bottom: 14px; }
+    .highlighted { font-size: 1.15rem; line-height: 2.4; word-break: break-word; }
+    .chunk { display: inline-block; border-radius: 6px; padding: 2px 8px; margin: 2px; color: #fff; font-weight: 500; position: relative; cursor: default; }
+    .chunk .badge { font-size: 0.6rem; font-weight: 700; vertical-align: super; margin-left: 3px; opacity: 0.85; letter-spacing: 0.04em; }
+    .legend { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
+    .legend-item { display: flex; align-items: center; gap: 6px; font-size: 0.8rem; }
+    .legend-dot { width: 12px; height: 12px; border-radius: 3px; }
+    .error { color: #f87171; margin-top: 12px; font-size: 0.9rem; }
+    .spinner { display: inline-block; width: 18px; height: 18px; border: 3px solid #ffffff44; border-top-color: #fff; border-radius: 50%; animation: spin 0.7s linear infinite; vertical-align: middle; margin-right: 8px; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+  </style>
+</head>
+<body>
+  <h1>English Chunker</h1>
+  <p class="sub">Powered by <code>flair/chunk-english</code></p>
+
+  <div class="card">
+    <textarea id="input" placeholder="Enter English text here...">The quick brown fox jumps over the lazy dog.</textarea>
+    <button id="btn" onclick="analyze()">Analyze</button>
+    <div id="error" class="error"></div>
+
+    <div class="result" id="result" style="display:none">
+      <h2>Chunks</h2>
+      <div class="highlighted" id="highlighted"></div>
+      <div class="legend" id="legend"></div>
+    </div>
+  </div>
+
+  <script>
+    const COLORS = {
+      NP: "#4f9cf9", VP: "#f97316", PP: "#22c55e", ADVP: "#a855f7",
+      ADJP: "#ec4899", SBAR: "#eab308", PRT: "#14b8a6", CONJP: "#f43f5e",
+      INTJ: "#6366f1", LST: "#84cc16", UCP: "#fb923c",
+    };
+
+    async function analyze() {
+      const text = document.getElementById("input").value.trim();
+      if (!text) return;
+      const btn = document.getElementById("btn");
+      const errEl = document.getElementById("error");
+      errEl.textContent = "";
+      btn.disabled = true;
+      btn.innerHTML = '<span class="spinner"></span>Analyzing...';
+
+      try {
+        const res = await fetch("/chunk", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text }),
+        });
+        if (!res.ok) throw new Error("Server error");
+        const data = await res.json();
+        render(text, data.spans);
+      } catch (e) {
+        errEl.textContent = "Error: " + e.message;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Analyze";
+      }
+    }
+
+    function render(text, spans) {
+      const el = document.getElementById("highlighted");
+      const legendEl = document.getElementById("legend");
+      document.getElementById("result").style.display = "block";
+
+      // build non-overlapping character map
+      const used = new Set();
+      let html = "";
+      let i = 0;
+      const sorted = [...spans].sort((a, b) => a.start - b.start);
+
+      for (const span of sorted) {
+        if (i < span.start) {
+          html += escHtml(text.slice(i, span.start));
+        }
+        const color = COLORS[span.label] || "#94a3b8";
+        html += `<span class="chunk" style="background:${color}aa;border:1.5px solid ${color}">${escHtml(span.text)}<span class="badge">${span.label}</span></span>`;
+        i = span.end;
+      }
+      if (i < text.length) html += escHtml(text.slice(i));
+      el.innerHTML = html;
+
+      // legend
+      const seen = [...new Set(spans.map(s => s.label))];
+      legendEl.innerHTML = seen.map(label => {
+        const c = COLORS[label] || "#94a3b8";
+        return `<div class="legend-item"><div class="legend-dot" style="background:${c}"></div>${label}</div>`;
+      }).join("");
+    }
+
+    function escHtml(s) {
+      return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    }
+
+    document.getElementById("input").addEventListener("keydown", e => {
+      if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) analyze();
+    });
+  </script>
+</body>
+</html>

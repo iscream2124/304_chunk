@@ -1,0 +1,3 @@
+flair>=0.14.0
+fastapi
+uvicorn
